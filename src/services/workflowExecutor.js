@@ -12,16 +12,25 @@ const actions = require("../actions");
  * 2. Update execution status to "running"
  * 3. Loop through each step in the workflow
  * 4. For each step:
- *    a. Get the appropriate action handler (email, http, etc.)
- *    b. Substitute variables in config ({{data.email}} → actual value)
- *    c. Execute the action
- *    d. Store the result
+ *    a. Check if condition is met (NEW in Feature 3!)
+ *    b. Get the appropriate action handler (email, http, etc.)
+ *    c. Substitute variables in config ({{data.email}} → actual value)
+ *    d. Execute the action
+ *    e. Store the result
  * 5. Update execution status to "completed" or "failed"
  * 
  * Variable Substitution Example:
  * Config: { to: "{{data.email}}", subject: "Welcome {{data.name}}" }
  * Data: { email: "john@example.com", name: "John" }
  * Result: { to: "john@example.com", subject: "Welcome John" }
+ * 
+ * Conditional Execution Example (Feature 3):
+ * Step: {
+ *   name: "VIP Email",
+ *   condition: { field: "data.orderTotal", operator: ">", value: 100 },
+ *   ...
+ * }
+ * Only executes if orderTotal > 100
  */
 
 class WorkflowExecutor {
@@ -58,6 +67,27 @@ class WorkflowExecutor {
                 console.log(`\n⚙️ Executing Step ${i + 1}/${workflow.steps.length}: ${step.name}`);
                 console.log(`Type: ${step.type}`);
 
+                // Check if step has a condition (Feature 3)
+                if (step.condition) {
+                    const conditionMet = this.evaluateCondition(step.condition, inputData);
+                    console.log(`🔍 Condition: ${JSON.stringify(step.condition)}`);
+                    console.log(`${conditionMet ? '✅' : '❌'} Condition ${conditionMet ? 'met' : 'not met'}`);
+
+                    if (!conditionMet) {
+                        // Skip this step
+                        stepResults.push({
+                            stepName: step.name,
+                            stepType: step.type,
+                            status: "skipped",
+                            reason: "Condition not met",
+                            condition: step.condition,
+                            executedAt: new Date(),
+                        });
+                        console.log(`   ⏭️ Step skipped\n`);
+                        continue; // Skip to next step
+                    }
+                }
+
                 try {
                     // Get the action handler for this step type
                     const ActionHandler = actions[step.type];
@@ -66,9 +96,8 @@ class WorkflowExecutor {
                     }
 
                     // Substitute variables in step config
-                    // Example: {{data.email}} → "user@example.com"
                     const processedConfig = this.substituteVariables(step.config, inputData);
-                    console.log(`Config: ${JSON.stringify(processedConfig, null, 2)}`);
+                    console.log(`   Config:`, JSON.stringify(processedConfig, null, 2));
 
                     // Execute the action
                     const result = await ActionHandler.execute(processedConfig, inputData);
@@ -82,9 +111,9 @@ class WorkflowExecutor {
                         executedAt: new Date(),
                     });
 
-                    console.log(`✅ Step completed successfully`);
+                    console.log(`   ✅ Step completed successfully`);
                 } catch (stepError) {
-                    console.error(`❌ Step failed: ${stepError.message}`);
+                    console.error(`   ❌ Step failed:`, stepError.message);
 
                     // Store step failure
                     stepResults.push({
@@ -122,6 +151,79 @@ class WorkflowExecutor {
 
             throw error;
         }
+    }
+
+    /**
+     * Evaluate a condition against input data (Feature 3)
+     * 
+     * @param {object} condition - { field, operator, value }
+     * @param {object} inputData - Data to check against
+     * @returns {boolean} - True if condition is met
+     */
+    static evaluateCondition(condition, inputData) {
+        const { field, operator, value } = condition;
+
+        // Extract field value from inputData
+        // Supports nested fields: "data.user.email"
+        const fieldValue = this.getNestedValue(inputData, field.replace('data.', ''));
+
+        // Evaluate based on operator
+        switch (operator) {
+            case '==':
+            case 'equals':
+                return fieldValue == value;
+
+            case '!=':
+            case 'notEquals':
+                return fieldValue != value;
+
+            case '>':
+            case 'greaterThan':
+                return Number(fieldValue) > Number(value);
+
+            case '>=':
+            case 'greaterThanOrEqual':
+                return Number(fieldValue) >= Number(value);
+
+            case '<':
+            case 'lessThan':
+                return Number(fieldValue) < Number(value);
+
+            case '<=':
+            case 'lessThanOrEqual':
+                return Number(fieldValue) <= Number(value);
+
+            case 'contains':
+                return String(fieldValue).includes(String(value));
+
+            case 'notContains':
+                return !String(fieldValue).includes(String(value));
+
+            case 'startsWith':
+                return String(fieldValue).startsWith(String(value));
+
+            case 'endsWith':
+                return String(fieldValue).endsWith(String(value));
+
+            case 'exists':
+                return fieldValue !== undefined && fieldValue !== null;
+
+            case 'notExists':
+                return fieldValue === undefined || fieldValue === null;
+
+            default:
+                console.warn(`⚠️ Unknown operator: ${operator}`);
+                return false;
+        }
+    }
+
+    /**
+     * Get nested value from object using dot notation
+     * Example: getNestedValue({ user: { email: "test@example.com" } }, "user.email")
+     * Returns: "test@example.com"
+     */
+    static getNestedValue(obj, path) {
+        return path.split('.').reduce((current, key) => current?.[key], obj);
     }
 
     /**

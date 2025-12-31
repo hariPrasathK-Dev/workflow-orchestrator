@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/app.js",
     "worker": "node src/workers/workflowWorker.js",
+    "scheduler": "node src/workers/schedulerWorker.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

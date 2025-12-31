@@ -21,6 +21,7 @@
 module.exports = {
     email: require("./emailAction"),
     http: require("./httpAction"),
+    transform: require("./transformAction"), // Feature 3
     // Easy to add more actions here:
     // slack: require("./slackAction"),
     // database: require("./databaseAction"),
